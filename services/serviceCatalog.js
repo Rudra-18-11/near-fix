@@ -1,66 +1,223 @@
-import { CONFIG, isBackendConfigured } from '../constants/config';
-import { CATEGORIES } from '../data/categories';
-import { MOCK_PROFESSIONALS, SERVICE_ITEMS } from '../data/mockData';
-import { OFFERS } from '../data/offers';
-import { REVIEWS } from '../data/reviews';
-import { reviewsStorage } from '../utils/storage';
-import { api } from './api';
+import { CONFIG, USE_MOCKS } from '../constants/config';
+import { COLORS } from '../constants/theme';
+import { formatDuration } from '../utils/formatters';
+import { getWithRetry } from './api';
 import { calculateDistanceKm, estimateEtaMinutes } from './locationService';
+import { catalogMock } from './mocks/catalogMock';
 
-const MOCK_CATALOG_DELAY_MS = 480;
+const HEX_TO_COLOR_KEY = Object.entries(COLORS).reduce((acc, [key, val]) => {
+  if (typeof val === 'string' && val.startsWith('#')) {
+    acc[val.toUpperCase()] = key;
+  }
+  return acc;
+}, {});
 
-function wait(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+const TINT_TO_LIGHT_BG = {
+  primary: 'primaryLight',
+  primaryDark: 'primaryLight',
+  accent: 'accentLight',
+  accentDark: 'accentLight',
+  success: 'successLight',
+  warning: 'warningLight',
+  danger: 'dangerLight',
+  info: 'infoLight',
+  purple: 'purpleLight',
+  pink: 'pinkLight',
+  teal: 'tealLight',
+  orange: 'orangeLight',
+};
+
+const SERVICE_SORT_TO_BACKEND = {
+  popularity: 'popularity',
+  price_asc: 'priceAsc',
+  priceAsc: 'priceAsc',
+  price_desc: 'priceDesc',
+  priceDesc: 'priceDesc',
+  rating: 'rating',
+};
+
+const PRO_SORT_TO_BACKEND = {
+  distance: 'nearest',
+  nearest: 'nearest',
+  rating: 'rating',
+  price_asc: 'price',
+  price: 'price',
+};
+
+function resolveColorKey(value, fallback = 'primary') {
+  if (!value) return fallback;
+  if (COLORS[value]) return value;
+  return HEX_TO_COLOR_KEY[String(value).trim().toUpperCase()] || fallback;
 }
 
-function enrichPro(pro, center) {
-  const origin = center || CONFIG.DEFAULT_COORDS;
-  const distanceKm = calculateDistanceKm(origin, pro.location);
+function computeInitials(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'NF';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function normalizeCategory(cat) {
+  const tintKey = cat.tintKey || resolveColorKey(cat.tintColor, 'primary');
   return {
-    ...pro,
-    distanceKm,
-    etaMinutes: estimateEtaMinutes(distanceKm),
+    ...cat,
+    id: String(cat.id),
+    iconName: cat.iconName || cat.icon || 'construct-outline',
+    tintKey,
+    bgKey: cat.bgKey || TINT_TO_LIGHT_BG[tintKey] || 'primaryLight',
   };
 }
 
-export async function getCategories() {
-  if (isBackendConfigured) {
-    const { data } = await api.get('/api/categories');
-    return Array.isArray(data) ? data : [];
-  }
-
-  await wait(MOCK_CATALOG_DELAY_MS);
-  return CATEGORIES;
+function normalizeOffer(offer) {
+  const startKey = resolveColorKey(offer.gradientStart, 'primary');
+  const endKey = resolveColorKey(offer.gradientEnd, 'primaryDark');
+  return {
+    ...offer,
+    id: String(offer.id),
+    gradientKeys: offer.gradientKeys || [startKey, endKey],
+  };
 }
 
-export async function getOffers() {
-  if (isBackendConfigured) {
-    const { data } = await api.get('/api/offers');
-    return Array.isArray(data) ? data : [];
-  }
+function normalizeService(s) {
+  if (!s) return null;
+  const inclusions = Array.isArray(s.inclusions) ? s.inclusions : [];
+  const whatsIncluded =
+    s.whatsIncluded ||
+    inclusions
+      .filter((i) => String(i.type || '').toUpperCase() === 'INCLUDED')
+      .map((i) => i.text);
+  const whatsNotIncluded =
+    s.whatsNotIncluded ||
+    inclusions
+      .filter((i) => String(i.type || '').toUpperCase() === 'EXCLUDED')
+      .map((i) => i.text);
 
-  await wait(MOCK_CATALOG_DELAY_MS);
-  return OFFERS;
+  const tintKey = s.tintKey || resolveColorKey(s.tintColor, 'primary');
+  const durationMinutes = Number(s.durationMinutes || 45);
+
+  return {
+    ...s,
+    id: String(s.id),
+    categoryId: String(s.categoryId ?? s.category?.id ?? ''),
+    startingPrice: Number(s.startingPrice ?? s.price ?? 0),
+    price: Number(s.price ?? s.startingPrice ?? 0),
+    rating: Number(s.rating ?? 0),
+    reviewCount: Number(s.reviewCount ?? 0),
+    durationMinutes,
+    duration: s.duration || formatDuration(durationMinutes),
+    tintKey,
+    bgKey: s.bgKey || TINT_TO_LIGHT_BG[tintKey] || 'primaryLight',
+    whatsIncluded,
+    whatsNotIncluded,
+    pricingOptions: Array.isArray(s.pricingOptions)
+      ? s.pricingOptions.map((opt) => ({
+          ...opt,
+          id: String(opt.id),
+          price: Number(opt.price ?? 0),
+          duration:
+            opt.duration || formatDuration(opt.durationMinutes || durationMinutes),
+        }))
+      : [],
+    faqs: Array.isArray(s.faqs)
+      ? s.faqs.map((faq, idx) => ({
+          id: String(faq.id ?? `faq-${idx}`),
+          question: faq.question || '',
+          answer: faq.answer || '',
+        }))
+      : [],
+  };
 }
 
-export async function getPopularServices() {
-  if (isBackendConfigured) {
-    const { data } = await api.get('/api/services', { params: { popular: true } });
-    return Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : [];
-  }
+function normalizePro(pro, center) {
+  const origin = center || CONFIG.DEFAULT_COORDS;
+  const proCoords =
+    pro.location ||
+    (typeof pro.latitude === 'number' && typeof pro.longitude === 'number'
+      ? { latitude: pro.latitude, longitude: pro.longitude }
+      : origin);
 
-  await wait(MOCK_CATALOG_DELAY_MS);
-  return SERVICE_ITEMS.filter((s) => s.isPopular);
+  const distanceKm =
+    pro.distanceKm !== undefined && pro.distanceKm !== null
+      ? Number(pro.distanceKm)
+      : calculateDistanceKm(origin, proCoords);
+
+  const languages = Array.isArray(pro.languages)
+    ? pro.languages
+    : String(pro.languages || 'English, Hindi')
+        .split(',')
+        .map((l) => l.trim())
+        .filter(Boolean);
+
+  return {
+    ...pro,
+    id: String(pro.id),
+    avatarInitials: pro.avatarInitials || computeInitials(pro.name),
+    avatarColorKey:
+      pro.avatarColorKey || resolveColorKey(pro.avatarColor, 'primary'),
+    primarySkill: pro.primarySkill || 'Verified Specialist',
+    rating: Number(pro.rating ?? 0),
+    reviewCount: Number(pro.reviewCount ?? 0),
+    experienceYears: Number(pro.experienceYears ?? 0),
+    visitCharge: Number(pro.visitCharge ?? 0),
+    isVerified: Boolean(pro.isVerified ?? pro.verified ?? true),
+    isAvailableToday: Boolean(pro.isAvailableToday ?? pro.availableToday ?? true),
+    distanceKm,
+    etaMinutes: pro.etaMinutes ?? estimateEtaMinutes(distanceKm),
+    languages,
+    categoryIds: Array.isArray(pro.categoryIds)
+      ? pro.categoryIds.map(String)
+      : [],
+    skills: Array.isArray(pro.skills) ? pro.skills.map(String) : [],
+  };
 }
 
-export async function getRecommendedServices() {
-  if (isBackendConfigured) {
-    const { data } = await api.get('/api/services');
-    return Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : [];
+export async function getCategories({ signal } = {}) {
+  if (USE_MOCKS) {
+    return catalogMock.getCategories();
   }
 
-  await wait(MOCK_CATALOG_DELAY_MS);
-  return SERVICE_ITEMS.slice(0, 6);
+  const { data } = await getWithRetry('/categories', { signal });
+  return Array.isArray(data) ? data.map(normalizeCategory) : [];
+}
+
+export async function getOffers({ signal } = {}) {
+  if (USE_MOCKS) {
+    return catalogMock.getOffers();
+  }
+
+  const { data } = await getWithRetry('/offers', { signal });
+  return Array.isArray(data) ? data.map(normalizeOffer) : [];
+}
+
+export async function getPopularServices({ signal } = {}) {
+  if (USE_MOCKS) {
+    return catalogMock.getPopularServices();
+  }
+
+  const { data } = await getWithRetry('/services/popular', { signal });
+  const list = Array.isArray(data?.items)
+    ? data.items
+    : Array.isArray(data)
+      ? data
+      : [];
+  return list.map(normalizeService);
+}
+
+export async function getRecommendedServices({ signal } = {}) {
+  if (USE_MOCKS) {
+    return catalogMock.getRecommendedServices();
+  }
+
+  const { data } = await getWithRetry('/services', {
+    params: { page: 1, pageSize: 6, sortBy: 'popularity' },
+    signal,
+  });
+  const list = Array.isArray(data?.items)
+    ? data.items
+    : Array.isArray(data)
+      ? data
+      : [];
+  return list.map(normalizeService);
 }
 
 export async function getServices({
@@ -72,119 +229,102 @@ export async function getServices({
   minRating = 0,
   page = 1,
   pageSize = 6,
+  signal,
 } = {}) {
+  if (USE_MOCKS) {
+    return catalogMock.getServices({
+      categoryId,
+      category,
+      query,
+      q,
+      sortBy,
+      minRating,
+      page,
+      pageSize,
+    });
+  }
+
   const effectiveCategory = categoryId || category;
   const effectiveQuery = String(query || q || '').trim();
+  const mappedSort = SERVICE_SORT_TO_BACKEND[sortBy] || 'popularity';
 
-  if (isBackendConfigured) {
-    const { data } = await api.get('/api/services', {
-      params: {
-        category: effectiveCategory || undefined,
-        q: effectiveQuery || undefined,
-        sortBy,
-        minRating: minRating || undefined,
-        page,
-        pageSize,
-      },
-    });
-    if (Array.isArray(data)) {
-      return { items: data, page: 1, totalPages: 1, totalItems: data.length };
-    }
-    return data;
-  }
-
-  await wait(MOCK_CATALOG_DELAY_MS);
-  const needle = effectiveQuery.toLowerCase();
-
-  let filtered = SERVICE_ITEMS.filter((s) => {
-    if (effectiveCategory && effectiveCategory !== 'all' && s.categoryId !== effectiveCategory) {
-      return false;
-    }
-    if (minRating > 0 && Number(s.rating) < minRating) {
-      return false;
-    }
-    if (needle) {
-      const hay = `${s.name} ${s.shortDescription} ${s.categoryId}`.toLowerCase();
-      return hay.includes(needle);
-    }
-    return true;
+  const { data } = await getWithRetry('/services', {
+    params: {
+      categoryId:
+        effectiveCategory && effectiveCategory !== 'all'
+          ? effectiveCategory
+          : undefined,
+      q: effectiveQuery || undefined,
+      sortBy: mappedSort,
+      minRating: minRating > 0 ? minRating : undefined,
+      page,
+      pageSize,
+    },
+    signal,
   });
 
-  if (sortBy === 'price_asc') {
-    filtered = [...filtered].sort((a, b) => a.startingPrice - b.startingPrice);
-  } else if (sortBy === 'price_desc') {
-    filtered = [...filtered].sort((a, b) => b.startingPrice - a.startingPrice);
-  } else if (sortBy === 'rating') {
-    filtered = [...filtered].sort((a, b) => b.rating - a.rating);
-  } else {
-    filtered = [...filtered].sort((a, b) => b.reviewCount - a.reviewCount);
+  if (Array.isArray(data)) {
+    const mapped = data.map(normalizeService);
+    return {
+      items: mapped,
+      page: 1,
+      totalPages: 1,
+      totalItems: mapped.length,
+    };
   }
 
-  const totalItems = filtered.length;
-  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-  const safePage = Math.min(Math.max(1, page), totalPages);
-  const startIdx = (safePage - 1) * pageSize;
-  const items = filtered.slice(startIdx, startIdx + pageSize);
-
+  const items = Array.isArray(data?.items) ? data.items.map(normalizeService) : [];
   return {
     items,
-    page: safePage,
-    totalPages,
-    totalItems,
+    page: data?.page ?? page,
+    totalPages: data?.totalPages ?? 1,
+    totalItems: data?.totalItems ?? data?.totalElements ?? items.length,
   };
 }
 
-export async function searchServices(query) {
-  const res = await getServices({ query, page: 1, pageSize: 20 });
+export async function searchServices(query, { signal } = {}) {
+  const res = await getServices({ query, page: 1, pageSize: 20, signal });
   return res.items;
 }
 
-export async function getServiceById(id) {
-  if (isBackendConfigured) {
-    const { data } = await api.get(`/api/services/${id}`);
-    return data || null;
+export async function getServiceById(id, { signal } = {}) {
+  if (USE_MOCKS) {
+    return catalogMock.getServiceById(id);
   }
 
-  await wait(MOCK_CATALOG_DELAY_MS);
-  return SERVICE_ITEMS.find((s) => s.id === id) || null;
+  try {
+    const { data } = await getWithRetry(`/services/${id}`, { signal });
+    return normalizeService(data);
+  } catch (err) {
+    if (err?.status === 404) return null;
+    throw err;
+  }
 }
 
 export async function getProfessionalsForService(
   serviceId,
-  { lat, lng, sortBy = 'distance' } = {}
+  { lat, lng, sortBy = 'distance', signal } = {},
 ) {
+  if (USE_MOCKS) {
+    return catalogMock.getProfessionalsForService(serviceId, { lat, lng, sortBy });
+  }
+
   const center =
     typeof lat === 'number' && typeof lng === 'number'
       ? { latitude: lat, longitude: lng }
       : CONFIG.DEFAULT_COORDS;
 
-  if (isBackendConfigured) {
-    const { data } = await api.get('/api/professionals', {
-      params: {
-        serviceId: serviceId || undefined,
-        lat: center.latitude,
-        lng: center.longitude,
-        sortBy,
-      },
-    });
-    return Array.isArray(data) ? data.map((p) => enrichPro(p, center)) : [];
-  }
+  const { data } = await getWithRetry('/professionals', {
+    params: {
+      serviceId: serviceId || undefined,
+      lat: center.latitude,
+      lng: center.longitude,
+      sortBy: PRO_SORT_TO_BACKEND[sortBy] || 'nearest',
+    },
+    signal,
+  });
 
-  await wait(MOCK_CATALOG_DELAY_MS);
-  const service = SERVICE_ITEMS.find((s) => s.id === serviceId);
-  const list = MOCK_PROFESSIONALS.filter((pro) => {
-    if (!serviceId) return true;
-    if (Array.isArray(pro.skills) && pro.skills.includes(serviceId)) return true;
-    return service ? pro.categoryIds.includes(service.categoryId) : false;
-  }).map((pro) => enrichPro(pro, center));
-
-  if (sortBy === 'rating') {
-    return [...list].sort((a, b) => b.rating - a.rating);
-  }
-  if (sortBy === 'price_asc') {
-    return [...list].sort((a, b) => (a.visitCharge || 0) - (b.visitCharge || 0));
-  }
-  return [...list].sort((a, b) => a.distanceKm - b.distanceKm);
+  return Array.isArray(data) ? data.map((p) => normalizePro(p, center)) : [];
 }
 
 export async function getNearbyProfessionals({
@@ -193,80 +333,73 @@ export async function getNearbyProfessionals({
   lng,
   categoryId,
   radiusKm = 20,
+  signal,
 } = {}) {
+  if (USE_MOCKS) {
+    return catalogMock.getNearbyProfessionals({
+      serviceId,
+      lat,
+      lng,
+      categoryId,
+      radiusKm,
+    });
+  }
+
   const center =
     typeof lat === 'number' && typeof lng === 'number'
       ? { latitude: lat, longitude: lng }
       : CONFIG.DEFAULT_COORDS;
 
-  if (isBackendConfigured) {
-    const { data } = await api.get('/api/professionals', {
-      params: {
-        serviceId: serviceId || undefined,
-        lat: center.latitude,
-        lng: center.longitude,
-      },
-    });
-    return Array.isArray(data) ? data.map((p) => enrichPro(p, center)) : [];
-  }
+  const { data } = await getWithRetry('/professionals', {
+    params: {
+      serviceId: serviceId || undefined,
+      lat: center.latitude,
+      lng: center.longitude,
+      sortBy: 'nearest',
+    },
+    signal,
+  });
 
-  await wait(MOCK_CATALOG_DELAY_MS);
-  const resolvedCategory =
-    categoryId ||
-    (serviceId ? SERVICE_ITEMS.find((s) => s.id === serviceId)?.categoryId : undefined);
-
-  return MOCK_PROFESSIONALS.filter(
-    (pro) => !resolvedCategory || pro.categoryIds.includes(resolvedCategory)
-  )
-    .map((pro) => enrichPro(pro, center))
-    .filter((pro) => pro.distanceKm <= radiusKm)
-    .sort((a, b) => a.distanceKm - b.distanceKm);
+  return Array.isArray(data) ? data.map((p) => normalizePro(p, center)) : [];
 }
 
 export async function getReviews(
   serviceId,
-  { page = 1, pageSize = 6, ratingFilter = 0 } = {}
+  { page = 1, pageSize = 6, ratingFilter = 0, signal } = {},
 ) {
-  if (isBackendConfigured) {
-    const { data } = await api.get(`/api/services/${serviceId}/reviews`, {
-      params: { page, pageSize, rating: ratingFilter || undefined },
-    });
-    return data;
+  if (USE_MOCKS) {
+    return catalogMock.getReviews(serviceId, { page, pageSize, ratingFilter });
   }
 
-  await wait(MOCK_CATALOG_DELAY_MS);
-  const storedReviews = await reviewsStorage.getReviews();
-  const allForService = [...storedReviews, ...REVIEWS].filter(
-    (r) => r.serviceId === serviceId,
-  );
-  const totalCount = allForService.length;
-  const ratingBreakdown = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+  const { data } = await getWithRetry(`/services/${serviceId}/reviews`, {
+    params: {
+      page,
+      pageSize,
+      rating: ratingFilter > 0 ? ratingFilter : undefined,
+    },
+    signal,
+  });
 
-  let sum = 0;
-  for (const rev of allForService) {
-    const star = Math.min(5, Math.max(1, Math.round(rev.rating)));
-    ratingBreakdown[star] += 1;
-    sum += rev.rating;
-  }
-
-  const averageRating = totalCount > 0 ? Math.round((sum / totalCount) * 100) / 100 : 0;
-
-  const filtered =
-    ratingFilter > 0
-      ? allForService.filter((r) => Math.round(r.rating) === ratingFilter)
-      : allForService;
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const safePage = Math.min(Math.max(1, page), totalPages);
-  const startIdx = (safePage - 1) * pageSize;
+  const breakdown = data?.ratingBreakdown || { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+  const totalReviews =
+    data?.totalReviews ??
+    Object.values(breakdown).reduce((sum, count) => sum + Number(count || 0), 0);
 
   return {
-    items: filtered.slice(startIdx, startIdx + pageSize),
-    averageRating,
-    totalReviews: totalCount,
-    ratingBreakdown,
-    page: safePage,
-    totalPages,
+    items: Array.isArray(data?.items)
+      ? data.items.map((r) => ({
+          ...r,
+          id: String(r.id),
+          userName: r.userName || r.customerName || 'NearFix Customer',
+          rating: Number(r.rating ?? 0),
+          createdAt: r.createdAt || '',
+        }))
+      : [],
+    averageRating: Number(data?.averageRating ?? 0),
+    totalReviews,
+    ratingBreakdown: breakdown,
+    page: data?.page ?? page,
+    totalPages: data?.totalPages ?? 1,
   };
 }
 

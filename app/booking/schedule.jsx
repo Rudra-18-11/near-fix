@@ -73,21 +73,25 @@ export default function ScheduleScreen() {
   const serviceId = draft.service?.id;
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
     if (!serviceId) {
       return () => {
         active = false;
+        controller.abort();
       };
     }
 
     (async () => {
       try {
-        const result = await getAvailableSlots(proId, selectedDateIso);
+        const result = await getAvailableSlots(proId, selectedDateIso, {
+          signal: controller.signal,
+        });
         if (!active) return;
         setSlots(result);
         setError(null);
       } catch (err) {
-        if (!active) return;
+        if (!active || err?.isCanceled) return;
         setError(err?.message || 'Unable to load available time slots.');
       } finally {
         if (active) setIsLoading(false);
@@ -96,6 +100,7 @@ export default function ScheduleScreen() {
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [proId, retryTick, selectedDateIso, serviceId]);
 

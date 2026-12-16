@@ -52,16 +52,20 @@ export default function PaymentScreen() {
   const [paymentError, setPaymentError] = useState('');
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
     if (!bookingId) {
       return () => {
         active = false;
+        controller.abort();
       };
     }
 
     (async () => {
       try {
-        const fetched = await getBookingById(bookingId);
+        const fetched = await getBookingById(bookingId, {
+          signal: controller.signal,
+        });
         if (!active) return;
         setBooking(fetched);
         if (fetched?.paymentMethod) {
@@ -69,7 +73,7 @@ export default function PaymentScreen() {
         }
         setLoadError('');
       } catch (err) {
-        if (!active) return;
+        if (!active || err?.isCanceled) return;
         setLoadError(err?.message || 'Unable to load booking payment details.');
       } finally {
         if (active) setIsLoadingBooking(false);
@@ -78,6 +82,7 @@ export default function PaymentScreen() {
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [bookingId, retryLoadTick]);
 

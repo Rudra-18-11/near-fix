@@ -24,10 +24,12 @@ export function AddressForm({
   visible,
   initialAddress = null,
   saving = false,
+  serverErrors = null,
   onSave,
   onClose,
 }) {
   const [wasVisible, setWasVisible] = useState(visible);
+  const [prevServerErrors, setPrevServerErrors] = useState(serverErrors);
   const [label, setLabel] = useState(initialAddress?.label || 'Home');
   const [line1, setLine1] = useState(initialAddress?.line1 || '');
   const [line2, setLine2] = useState(initialAddress?.line2 || '');
@@ -38,6 +40,13 @@ export function AddressForm({
   const [errors, setErrors] = useState({});
   const [isLocating, setIsLocating] = useState(false);
   const [locError, setLocError] = useState('');
+
+  if (serverErrors !== prevServerErrors) {
+    setPrevServerErrors(serverErrors);
+    if (serverErrors && typeof serverErrors === 'object') {
+      setErrors((prev) => ({ ...prev, ...serverErrors }));
+    }
+  }
 
   if (visible && !wasVisible) {
     setWasVisible(true);

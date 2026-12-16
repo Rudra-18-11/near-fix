@@ -1,0 +1,19 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:nearfix_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+app:
+  jwt:
+    secret: nearfix-test-jwt-secret-key-at-least-256-bits-long-for-unit-tests
+  otp:
+    mock: true

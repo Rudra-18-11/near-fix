@@ -65,6 +65,7 @@ export default function ServiceDetailScreen() {
   );
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
 
     (async () => {
@@ -77,7 +78,9 @@ export default function ServiceDetailScreen() {
       }
 
       try {
-        const fetchedService = await getServiceById(serviceId);
+        const fetchedService = await getServiceById(serviceId, {
+          signal: controller.signal,
+        });
         if (!active) return;
 
         if (!fetchedService) {
@@ -88,8 +91,17 @@ export default function ServiceDetailScreen() {
         }
 
         const [pros, reviews] = await Promise.all([
-          getProfessionalsForService(serviceId, { lat, lng, sortBy: 'rating' }),
-          getReviews(serviceId, { page: 1, pageSize: 3 }),
+          getProfessionalsForService(serviceId, {
+            lat,
+            lng,
+            sortBy: 'rating',
+            signal: controller.signal,
+          }),
+          getReviews(serviceId, {
+            page: 1,
+            pageSize: 3,
+            signal: controller.signal,
+          }),
         ]);
 
         if (!active) return;
@@ -101,7 +113,7 @@ export default function ServiceDetailScreen() {
         setNotFound(false);
         setError(null);
       } catch (err) {
-        if (!active) return;
+        if (!active || err?.isCanceled) return;
         setError(err?.message || 'Unable to load service details.');
       } finally {
         if (active) {
@@ -112,6 +124,7 @@ export default function ServiceDetailScreen() {
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [lat, lng, retryCount, serviceId]);
 

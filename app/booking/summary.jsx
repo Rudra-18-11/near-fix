@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useNavigation } from 'expo-router';
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -30,22 +30,18 @@ export default function BookingSummaryScreen() {
   const navigation = useNavigation();
   const { draft, updateDraft, resetDraft, upsertBookingState } = useBooking();
   const isSubmittingRef = useRef(false);
+  const couponReqIdRef = useRef(0);
 
-  const [couponState, setCouponState] = useState(() => {
-    if (!draft.couponCode) {
-      return { code: '', valid: false, message: '' };
-    }
-    const subtotal =
-      (draft.pricingOption?.price ?? draft.service?.startingPrice ?? 0) +
-      (draft.professional?.visitCharge ?? 0);
-    const res = validateCoupon(draft.couponCode, subtotal);
-    return {
-      code: res.valid ? res.code : '',
-      valid: res.valid,
-      message: res.message,
-    };
+  const [couponState, setCouponState] = useState({
+    code: '',
+    valid: false,
+    message: '',
+    discount: 0,
+    gstAmount: undefined,
+    total: undefined,
   });
 
+  const [serverPricing, setServerPricing] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [slotUnavailable, setSlotUnavailable] = useState(false);
@@ -55,32 +51,107 @@ export default function BookingSummaryScreen() {
     draft.pricingOption?.price ?? draft.service?.startingPrice ?? 0;
   const visitFee = draft.professional?.visitCharge ?? 0;
 
-  const pricing = useMemo(
-    () =>
-      calculateBookingPricing({
-        servicePrice,
-        visitFee,
-        couponCode: couponState.valid ? couponState.code : '',
-      }),
-    [couponState.code, couponState.valid, servicePrice, visitFee],
-  );
+  useEffect(() => {
+    const initialCode = String(draft.couponCode || '').trim();
+    if (!initialCode) return undefined;
+    let active = true;
+    const reqId = ++couponReqIdRef.current;
+
+    (async () => {
+      try {
+        const res = await validateCoupon(initialCode, servicePrice + visitFee);
+        if (!active || reqId !== couponReqIdRef.current) return;
+        setCouponState({
+          code: res.valid ? res.code : '',
+          valid: res.valid,
+          message: res.message,
+          discount: res.discount ?? 0,
+          gstAmount: res.gstAmount,
+          total: res.total,
+        });
+      } catch {
+        // Ignore initial coupon preview errors
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [draft.couponCode, servicePrice, visitFee]);
+
+  const pricing = useMemo(() => {
+    if (serverPricing) return serverPricing;
+    const base = calculateBookingPricing({
+      servicePrice,
+      visitFee,
+      couponCode: '',
+    });
+    if (!couponState.valid) {
+      return base;
+    }
+    const discount = Number(couponState.discount ?? 0);
+    const discountedSubtotal = Math.max(0, base.subtotal - discount);
+    const gstAmount =
+      couponState.gstAmount !== undefined
+        ? Number(couponState.gstAmount)
+        : Math.round(discountedSubtotal * 0.18);
+    const total =
+      couponState.total !== undefined
+        ? Number(couponState.total)
+        : Math.max(0, discountedSubtotal + gstAmount);
+
+    return {
+      ...base,
+      discount,
+      gstAmount,
+      total,
+      couponCode: couponState.code,
+    };
+  }, [couponState, serverPricing, servicePrice, visitFee]);
 
   const handleApplyCoupon = useCallback(
-    (code) => {
+    async (code) => {
+      const reqId = ++couponReqIdRef.current;
       const subtotal = servicePrice + visitFee;
-      const result = validateCoupon(code, subtotal);
-      setCouponState({
-        code: result.valid ? result.code : '',
-        valid: result.valid,
-        message: result.message,
-      });
-      updateDraft({ couponCode: result.valid ? result.code : '' });
+      setServerPricing(null);
+      try {
+        const result = await validateCoupon(code, subtotal);
+        if (reqId !== couponReqIdRef.current) return;
+        setCouponState({
+          code: result.valid ? result.code : '',
+          valid: result.valid,
+          message: result.message,
+          discount: result.discount ?? 0,
+          gstAmount: result.gstAmount,
+          total: result.total,
+        });
+        updateDraft({ couponCode: result.valid ? result.code : '' });
+      } catch (err) {
+        if (reqId !== couponReqIdRef.current) return;
+        setCouponState({
+          code: '',
+          valid: false,
+          message: err?.message || 'Unable to validate coupon right now.',
+          discount: 0,
+          gstAmount: undefined,
+          total: undefined,
+        });
+      }
     },
     [servicePrice, updateDraft, visitFee],
   );
 
   const handleRemoveCoupon = useCallback(() => {
-    setCouponState({ code: '', valid: false, message: '' });
+    couponReqIdRef.current += 1;
+    setServerPricing(null);
+    setCouponState({
+      code: '',
+      valid: false,
+      message: '',
+      discount: 0,
+      gstAmount: undefined,
+      total: undefined,
+    });
     updateDraft({ couponCode: '' });
   }, [updateDraft]);
 
@@ -121,6 +192,9 @@ export default function BookingSummaryScreen() {
         awaitingPayment: true,
       });
 
+      if (booking?.pricing) {
+        setServerPricing(booking.pricing);
+      }
       upsertBookingState(booking);
       updateDraft({ activeBookingId: booking.id });
       router.push({
@@ -128,9 +202,12 @@ export default function BookingSummaryScreen() {
         params: { bookingId: booking.id },
       });
     } catch (err) {
-      const msg = err?.message || 'Unable to confirm booking. Please try again.';
+      const msg =
+        err?.status === 401
+          ? 'Your session expired. Sign in again to confirm—your booking draft is saved.'
+          : err?.message || 'Unable to confirm booking. Please try again.';
       setSubmitError(msg);
-      if (msg.toLowerCase().includes('slot')) {
+      if (err?.status === 409 || msg.toLowerCase().includes('slot')) {
         setSlotUnavailable(true);
       }
     } finally {

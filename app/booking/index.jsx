@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -34,9 +34,13 @@ export default function BookingEntryScreen() {
   const [error, setError] = useState(null);
   const [notFound, setNotFound] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
+  const hasNavigatedRef = useRef(false);
 
   useEffect(() => {
     let active = true;
+    if (hasNavigatedRef.current) {
+      return undefined;
+    }
 
     (async () => {
       if (!serviceId) {
@@ -70,6 +74,8 @@ export default function BookingEntryScreen() {
           professional: preselectedPro,
         });
 
+        if (hasNavigatedRef.current) return;
+        hasNavigatedRef.current = true;
         if (preselectedPro) {
           router.replace({
             pathname: '/booking/schedule',

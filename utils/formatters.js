@@ -38,6 +38,8 @@ export function getBookingStatusLabel(status) {
     IN_PROGRESS: 'Service In Progress',
     COMPLETED: 'Service Completed',
     CANCELLED: 'Cancelled',
+    OPEN: 'Open',
+    RESOLVED: 'Resolved',
     confirmed: 'Booking Confirmed',
     pro_assigned: 'Professional Assigned',
     on_the_way: 'Pro On the Way',
@@ -47,6 +49,15 @@ export function getBookingStatusLabel(status) {
     cancelled: 'Cancelled',
   };
   return labels[status] || 'Booking Confirmed';
+}
+
+export function getTicketStatusLabel(status) {
+  const labels = {
+    OPEN: 'Open',
+    IN_PROGRESS: 'In Progress',
+    RESOLVED: 'Resolved',
+  };
+  return labels[status] || 'Open';
 }
 
 export function formatReadableTimestamp(isoString) {

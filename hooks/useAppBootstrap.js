@@ -1,82 +1,39 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useAuthContext } from '../context/AuthContext';
-import { getOnboardingFlag, getToken } from '../utils/storage';
 
 const SPLASH_HOLD_MS = 2000;
 
-export function useAppBootstrap() {
+export function useAppBootstrap({ holdMs = SPLASH_HOLD_MS } = {}) {
   const {
     isLoading: isAuthLoading,
     hasCompletedOnboarding,
-    token: contextToken,
+    token,
     restoreSession,
   } = useAuthContext();
 
-  const [holdDone, setHoldDone] = useState(false);
-  const [storedOnboarding, setStoredOnboarding] = useState(false);
-  const [storedToken, setStoredToken] = useState(null);
-  const [storageChecked, setStorageChecked] = useState(false);
-
-  const checkStorage = useCallback(async () => {
-    try {
-      const [seen, jwt] = await Promise.all([
-        getOnboardingFlag(),
-        getToken(),
-      ]);
-      setStoredOnboarding(Boolean(seen));
-      setStoredToken(jwt || null);
-    } catch {
-      setStoredOnboarding(false);
-      setStoredToken(null);
-    } finally {
-      setStorageChecked(true);
-    }
-  }, []);
+  const [holdDone, setHoldDone] = useState(holdMs <= 0);
 
   useEffect(() => {
+    if (holdMs <= 0) {
+      return undefined;
+    }
     let active = true;
     const timer = setTimeout(() => {
       if (active) setHoldDone(true);
-    }, SPLASH_HOLD_MS);
-
-    (async () => {
-      try {
-        const [seen, jwt] = await Promise.all([
-          getOnboardingFlag(),
-          getToken(),
-        ]);
-        if (!active) return;
-        setStoredOnboarding(Boolean(seen));
-        setStoredToken(jwt || null);
-      } catch {
-        if (!active) return;
-        setStoredOnboarding(false);
-        setStoredToken(null);
-      } finally {
-        if (active) setStorageChecked(true);
-      }
-    })();
+    }, holdMs);
 
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, []);
-
-  const retry = useCallback(async () => {
-    setStorageChecked(false);
-    await Promise.all([restoreSession(), checkStorage()]);
-  }, [checkStorage, restoreSession]);
-
-  const effectiveOnboarding = hasCompletedOnboarding || storedOnboarding;
-  const effectiveToken = contextToken || (!isAuthLoading ? null : storedToken);
+  }, [holdMs]);
 
   return {
-    isReady: holdDone && storageChecked && !isAuthLoading,
-    storageChecked: storageChecked && !isAuthLoading,
-    hasSeenOnboarding: effectiveOnboarding,
-    token: effectiveToken,
-    retry,
+    isReady: (holdMs <= 0 || holdDone) && !isAuthLoading,
+    storageChecked: !isAuthLoading,
+    hasSeenOnboarding: hasCompletedOnboarding,
+    token,
+    retry: restoreSession,
   };
 }

@@ -51,6 +51,7 @@ export default function ServiceReviewsScreen() {
   const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
     const requestId = ++requestIdRef.current;
 
@@ -60,6 +61,7 @@ export default function ServiceReviewsScreen() {
           page: 1,
           pageSize: PAGE_SIZE,
           ratingFilter,
+          signal: controller.signal,
         });
         if (!active || requestId !== requestIdRef.current) return;
 
@@ -73,7 +75,7 @@ export default function ServiceReviewsScreen() {
         setTotalPages(res.totalPages);
         setError(null);
       } catch (err) {
-        if (!active || requestId !== requestIdRef.current) return;
+        if (!active || requestId !== requestIdRef.current || err?.isCanceled) return;
         setError(err?.message || 'Unable to load reviews.');
       } finally {
         if (active && requestId === requestIdRef.current) {
@@ -85,6 +87,7 @@ export default function ServiceReviewsScreen() {
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [ratingFilter, refreshTick, serviceId]);
 

@@ -7,7 +7,7 @@ import React, {
   useState,
 } from 'react';
 
-import { isBackendConfigured } from '../constants/config';
+import { USE_MOCKS } from '../constants/config';
 import { SAMPLE_ADDRESSES } from '../data/addresses';
 import { addressService } from '../services/addressService';
 import { bookingService } from '../services/bookingService';
@@ -35,14 +35,14 @@ const EMPTY_DRAFT = {
 export const BookingContext = createContext(undefined);
 
 export function BookingProvider({ children }) {
-  const { user, isAuthenticated } = useAuthContext();
+  const { user, isAuthenticated, authClearReason } = useAuthContext();
   const { location, isLocating, refreshLocation, selectLocation } =
     useLocationContext();
 
   const [draft, setDraft] = useState(EMPTY_DRAFT);
-  const [addresses, setAddresses] = useState(SAMPLE_ADDRESSES);
+  const [addresses, setAddresses] = useState(USE_MOCKS ? SAMPLE_ADDRESSES : []);
   const [selectedAddressId, setSelectedAddressId] = useState(
-    SAMPLE_ADDRESSES[0].id,
+    USE_MOCKS ? SAMPLE_ADDRESSES[0].id : null,
   );
   const [isLoadingAddresses, setIsLoadingAddresses] = useState(true);
 
@@ -53,9 +53,36 @@ export function BookingProvider({ children }) {
   const [isLoadingPros, setIsLoadingPros] = useState(true);
   const [cart, setCart] = useState([]);
 
+  const authScopeKey = isAuthenticated ? (user?.id || 'auth') : 'guest';
+  const [prevAuthScopeKey, setPrevAuthScopeKey] = useState(authScopeKey);
+  const [lastOwnerId, setLastOwnerId] = useState(user?.id || null);
+
+  if (authScopeKey !== prevAuthScopeKey) {
+    setPrevAuthScopeKey(authScopeKey);
+    if (!isAuthenticated) {
+      setBookings([]);
+      setCart([]);
+      setAddresses([]);
+      setSelectedAddressId(null);
+      setIsLoadingAddresses(false);
+      setIsLoadingBookings(false);
+      // Clear draft only on explicit logout/account deletion; keep it when JWT expires mid-flow
+      if (authClearReason === 'manual') {
+        setDraft(EMPTY_DRAFT);
+        setLastOwnerId(null);
+      }
+    } else if (user?.id) {
+      if (lastOwnerId && lastOwnerId !== user.id) {
+        setDraft(EMPTY_DRAFT);
+      }
+      setLastOwnerId(user.id);
+    }
+  }
+
   const refreshBookings = useCallback(async () => {
-    const list = await bookingService.getBookings();
-    setBookings(Array.isArray(list) ? list : []);
+    const res = await bookingService.getBookings({ page: 1, pageSize: 50 });
+    const list = Array.isArray(res) ? res : (res?.items || []);
+    setBookings(list);
     return list;
   }, []);
 
@@ -72,14 +99,26 @@ export function BookingProvider({ children }) {
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
+
+    if (!isAuthenticated) {
+      return () => {
+        active = false;
+        controller.abort();
+      };
+    }
 
     (async () => {
       try {
-        const [savedCart, loadedBookings, loadedAddresses] = await Promise.all([
+        const [savedCart, bookingsRes, loadedAddresses] = await Promise.all([
           getJsonItem(STORAGE_KEYS.CART, []),
-          bookingService.getBookings(),
-          addressService.getAddresses(),
+          bookingService.getBookings({
+            page: 1,
+            pageSize: 50,
+            signal: controller.signal,
+          }),
+          addressService.getAddresses({ signal: controller.signal }),
         ]);
 
         if (!active) return;
@@ -87,7 +126,10 @@ export function BookingProvider({ children }) {
         if (Array.isArray(savedCart)) {
           setCart(savedCart);
         }
-        setBookings(Array.isArray(loadedBookings) ? loadedBookings : []);
+        const loadedBookings = Array.isArray(bookingsRes)
+          ? bookingsRes
+          : (bookingsRes?.items || []);
+        setBookings(loadedBookings);
         setAddresses(Array.isArray(loadedAddresses) ? loadedAddresses : []);
 
         const def =
@@ -97,6 +139,8 @@ export function BookingProvider({ children }) {
         if (def) {
           setSelectedAddressId(def.id);
         }
+      } catch {
+        // Ignore cancelled or failed bootstrap fetches
       } finally {
         if (active) {
           setIsLoadingAddresses(false);
@@ -107,8 +151,9 @@ export function BookingProvider({ children }) {
 
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, user?.id]);
 
   const refreshPros = useCallback(
     async (coordsOverride) => {
@@ -127,6 +172,7 @@ export function BookingProvider({ children }) {
   );
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
     (async () => {
       try {
@@ -134,14 +180,18 @@ export function BookingProvider({ children }) {
         const pros = await serviceCatalog.getNearbyProfessionals({
           lat: coords?.latitude,
           lng: coords?.longitude,
+          signal: controller.signal,
         });
         if (active) setNearbyPros(pros);
+      } catch {
+        // Ignore aborted location queries
       } finally {
         if (active) setIsLoadingPros(false);
       }
     })();
     return () => {
       active = false;
+      controller.abort();
     };
   }, [location]);
 
@@ -174,6 +224,29 @@ export function BookingProvider({ children }) {
   const resetDraft = useCallback(() => {
     setDraft(EMPTY_DRAFT);
   }, []);
+
+  const startRebookDraft = useCallback(
+    async (bookingId) => {
+      const prefill = await bookingService.rebook(bookingId);
+      const fallbackAddr =
+        addresses.find((a) => a.id === selectedAddressId) ||
+        addresses.find((a) => a.isDefault) ||
+        addresses[0] ||
+        null;
+      setDraft({
+        ...EMPTY_DRAFT,
+        service: prefill.service,
+        pricingOption: prefill.pricingOption,
+        professional: prefill.professional,
+        autoAssignPro: Boolean(prefill.autoAssignPro),
+        address: prefill.address || fallbackAddr,
+        notes: prefill.notes || '',
+        paymentMethod: prefill.paymentMethod || 'upi',
+      });
+      return prefill;
+    },
+    [addresses, selectedAddressId],
+  );
 
   // Address actions
   const selectAddress = useCallback((addressId) => {
@@ -243,8 +316,17 @@ export function BookingProvider({ children }) {
   );
 
   const submitBookingReview = useCallback(
-    async (bookingId, rating, comment) => {
+    async (bookingId, ratingOrPayload, commentArg) => {
       const target = bookings.find((b) => b.id === bookingId);
+      const rating =
+        typeof ratingOrPayload === 'object' && ratingOrPayload !== null
+          ? ratingOrPayload.rating
+          : ratingOrPayload;
+      const comment =
+        typeof ratingOrPayload === 'object' && ratingOrPayload !== null
+          ? ratingOrPayload.comment
+          : commentArg;
+
       const review = await bookingService.addBookingReview(bookingId, {
         serviceId: target?.serviceId,
         professionalId: target?.professionalId,
@@ -352,7 +434,7 @@ export function BookingProvider({ children }) {
         if (latest) {
           upsertBookingState(latest);
         }
-      }, isBackendConfigured ? 8000 : 10000);
+      }, !USE_MOCKS ? 8000 : 10000);
       return () => clearInterval(timer);
     },
     [upsertBookingState],
@@ -363,48 +445,86 @@ export function BookingProvider({ children }) {
     if (latest) upsertBookingState(latest);
   }, [upsertBookingState]);
 
-  return (
-    <BookingContext.Provider
-      value={{
-        draft,
-        initBookingDraft,
-        updateDraft,
-        resetDraft,
-        location,
-        isLocating,
-        refreshLocation,
-        selectLocation,
-        addresses,
-        isLoadingAddresses,
-        selectedAddress,
-        selectAddress,
-        refreshAddresses,
-        addAddress,
-        updateAddress,
-        deleteAddress,
-        setDefaultAddress,
-        nearbyPros,
-        isLoadingPros,
-        refreshPros,
-        bookings,
-        isLoadingBookings,
-        refreshBookings,
-        upsertBookingState,
-        cancelBooking,
-        submitBookingReview,
-        subscribeToBooking,
-        advanceBookingStage,
-        cart,
-        cartCount,
-        cartSubtotal,
-        addToCart,
-        decrementCartItem,
-        clearCart,
-        createBooking,
-      }}>
-      {children}
-    </BookingContext.Provider>
+  const value = useMemo(
+    () => ({
+      draft,
+      initBookingDraft,
+      startRebookDraft,
+      updateDraft,
+      resetDraft,
+      location,
+      isLocating,
+      refreshLocation,
+      selectLocation,
+      addresses,
+      isLoadingAddresses,
+      selectedAddress,
+      selectAddress,
+      refreshAddresses,
+      addAddress,
+      updateAddress,
+      deleteAddress,
+      setDefaultAddress,
+      nearbyPros,
+      isLoadingPros,
+      refreshPros,
+      bookings,
+      isLoadingBookings,
+      refreshBookings,
+      upsertBookingState,
+      cancelBooking,
+      submitBookingReview,
+      subscribeToBooking,
+      advanceBookingStage,
+      cart,
+      cartCount,
+      cartSubtotal,
+      addToCart,
+      decrementCartItem,
+      clearCart,
+      createBooking,
+    }),
+    [
+      addAddress,
+      addToCart,
+      advanceBookingStage,
+      addresses,
+      bookings,
+      cancelBooking,
+      cart,
+      cartCount,
+      cartSubtotal,
+      clearCart,
+      createBooking,
+      decrementCartItem,
+      deleteAddress,
+      draft,
+      initBookingDraft,
+      isLoadingAddresses,
+      isLoadingBookings,
+      isLoadingPros,
+      isLocating,
+      location,
+      nearbyPros,
+      refreshAddresses,
+      refreshBookings,
+      refreshLocation,
+      refreshPros,
+      resetDraft,
+      selectAddress,
+      selectLocation,
+      selectedAddress,
+      setDefaultAddress,
+      startRebookDraft,
+      submitBookingReview,
+      subscribeToBooking,
+      updateAddress,
+      updateDraft,
+      upsertBookingState,
+    ],
   );
+
+  return <BookingContext.Provider value={value}>{children}</BookingContext.Provider>;
 }
 
 export function useBookingContext() {

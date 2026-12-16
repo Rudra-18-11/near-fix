@@ -37,6 +37,7 @@ import {
 } from '../../services/serviceCatalog';
 
 const OFFER_AUTO_SCROLL_MS = 4000;
+const TOP_EDGES = ['top'];
 
 export default function HomeScreen() {
   const { width } = useWindowDimensions();
@@ -57,7 +58,7 @@ export default function HomeScreen() {
 
   const offerListRef = useRef(null);
   const [offerScrollX] = useState(() => new Animated.Value(0));
-  const [offerIndex, setOfferIndex] = useState(0);
+  const offerIndexRef = useRef(0);
   const [isOfferPaused, setIsOfferPaused] = useState(false);
 
   const offerCardWidth = Math.max(width - SPACING.lg * 2, 260);
@@ -69,28 +70,31 @@ export default function HomeScreen() {
     return raw.split(/\s+/)[0] || 'there';
   }, [user?.name]);
 
-  const fetchHomeData = useCallback(async () => {
+  const fetchHomeData = useCallback(async ({ signal } = {}) => {
     const [cats, offerList, popular, recommended] = await Promise.all([
-      getCategories(),
-      getOffers(),
-      getPopularServices(),
-      getRecommendedServices(),
+      getCategories({ signal }),
+      getOffers({ signal }),
+      getPopularServices({ signal }),
+      getRecommendedServices({ signal }),
     ]);
     return { cats, offerList, popular, recommended };
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
     (async () => {
       try {
-        const data = await fetchHomeData();
+        const data = await fetchHomeData({ signal: controller.signal });
         if (!active) return;
         setCategories(data.cats);
         setOffers(data.offerList);
         setPopularServices(data.popular);
         setRecommendedServices(data.recommended);
       } catch (err) {
-        if (active) setError(err?.message || 'Unable to load home services.');
+        if (active && !err?.isCanceled) {
+          setError(err?.message || 'Unable to load home services.');
+        }
       } finally {
         if (active) setIsLoading(false);
       }
@@ -98,6 +102,7 @@ export default function HomeScreen() {
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [fetchHomeData]);
 
@@ -105,16 +110,16 @@ export default function HomeScreen() {
   useEffect(() => {
     if (isOfferPaused || offers.length <= 1 || isLoading) return undefined;
     const timer = setInterval(() => {
-      const nextIdx = (offerIndex + 1) % offers.length;
+      const nextIdx = (offerIndexRef.current + 1) % offers.length;
+      offerIndexRef.current = nextIdx;
       offerListRef.current?.scrollToOffset({
         offset: nextIdx * offerSnapInterval,
         animated: true,
       });
-      setOfferIndex(nextIdx);
     }, OFFER_AUTO_SCROLL_MS);
 
     return () => clearInterval(timer);
-  }, [isLoading, isOfferPaused, offerIndex, offerSnapInterval, offers.length]);
+  }, [isLoading, isOfferPaused, offerSnapInterval, offers.length]);
 
   const handleRetry = useCallback(async () => {
     setIsLoading(true);
@@ -184,121 +189,140 @@ export default function HomeScreen() {
     [addToCart, decrementCartItem, getQty]
   );
 
-  const renderHeaderSection = () => (
-    <View style={styles.headerSections}>
-      {/* Offers Carousel */}
-      {offers.length > 0 ? (
+  const renderOfferItem = useCallback(
+    ({ item }) => (
+      <OfferBanner
+        offer={item}
+        width={offerCardWidth}
+        onPress={(selected) =>
+          Alert.alert(
+            selected.title,
+            `Use promo code ${selected.code} at booking checkout.`
+          )
+        }
+      />
+    ),
+    [offerCardWidth]
+  );
+
+  const headerSectionElement = useMemo(
+    () => (
+      <View style={styles.headerSections}>
+        {/* Offers Carousel */}
+        {offers.length > 0 ? (
+          <View style={styles.sectionBlock}>
+            <Animated.FlatList
+              ref={offerListRef}
+              data={offers}
+              keyExtractor={(item) => item.id}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              snapToInterval={offerSnapInterval}
+              decelerationRate="fast"
+              contentContainerStyle={styles.offerList}
+              scrollEventThrottle={16}
+              onTouchStart={() => setIsOfferPaused(true)}
+              onScrollBeginDrag={() => setIsOfferPaused(true)}
+              onTouchEnd={() => setIsOfferPaused(false)}
+              onScrollEndDrag={() => setIsOfferPaused(false)}
+              onMomentumScrollEnd={(e) => {
+                const idx = Math.round(
+                  e.nativeEvent.contentOffset.x / Math.max(offerSnapInterval, 1)
+                );
+                offerIndexRef.current = Math.min(Math.max(idx, 0), offers.length - 1);
+                setIsOfferPaused(false);
+              }}
+              onScroll={Animated.event(
+                [{ nativeEvent: { contentOffset: { x: offerScrollX } } }],
+                { useNativeDriver: false }
+              )}
+              renderItem={renderOfferItem}
+            />
+            <PaginationDots
+              count={offers.length}
+              scrollX={offerScrollX}
+              pageWidth={offerSnapInterval}
+              onSelectIndex={(idx) => {
+                offerIndexRef.current = idx;
+                offerListRef.current?.scrollToOffset({
+                  offset: idx * offerSnapInterval,
+                  animated: true,
+                });
+              }}
+            />
+          </View>
+        ) : null}
+
+        {/* Categories 4-column Grid */}
         <View style={styles.sectionBlock}>
-          <Animated.FlatList
-            ref={offerListRef}
-            data={offers}
+          <SectionHeader
+            title="Categories"
+            actionLabel={
+              categories.length > 8
+                ? showAllCategories
+                  ? 'Show less'
+                  : 'See all'
+                : undefined
+            }
+            onActionPress={() => setShowAllCategories((prev) => !prev)}
+          />
+          <View style={styles.catGrid}>
+            {visibleCategories.map((cat) => (
+              <View key={cat.id} style={styles.catCell}>
+                <CategoryItem
+                  category={cat}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/(tabs)/explore',
+                      params: { categoryId: cat.id },
+                    })
+                  }
+                />
+              </View>
+            ))}
+          </View>
+        </View>
+
+        {/* Popular Services Horizontal FlatList */}
+        <View style={styles.sectionBlock}>
+          <SectionHeader
+            title="Popular Services"
+            actionLabel="Explore"
+            onActionPress={() => router.push('/(tabs)/explore')}
+          />
+          <FlatList
+            data={popularServices}
             keyExtractor={(item) => item.id}
             horizontal
             showsHorizontalScrollIndicator={false}
-            snapToInterval={offerSnapInterval}
-            decelerationRate="fast"
-            contentContainerStyle={styles.offerList}
-            scrollEventThrottle={16}
-            onTouchStart={() => setIsOfferPaused(true)}
-            onScrollBeginDrag={() => setIsOfferPaused(true)}
-            onTouchEnd={() => setIsOfferPaused(false)}
-            onScrollEndDrag={() => setIsOfferPaused(false)}
-            onMomentumScrollEnd={(e) => {
-              const idx = Math.round(
-                e.nativeEvent.contentOffset.x / Math.max(offerSnapInterval, 1)
-              );
-              setOfferIndex(Math.min(Math.max(idx, 0), offers.length - 1));
-              setIsOfferPaused(false);
-            }}
-            onScroll={Animated.event(
-              [{ nativeEvent: { contentOffset: { x: offerScrollX } } }],
-              { useNativeDriver: false }
-            )}
-            renderItem={({ item }) => (
-              <OfferBanner
-                offer={item}
-                width={offerCardWidth}
-                onPress={(selected) =>
-                  Alert.alert(
-                    selected.title,
-                    `Use promo code ${selected.code} at booking checkout.`
-                  )
-                }
-              />
-            )}
-          />
-          <PaginationDots
-            count={offers.length}
-            scrollX={offerScrollX}
-            pageWidth={offerSnapInterval}
-            onSelectIndex={(idx) => {
-              offerListRef.current?.scrollToOffset({
-                offset: idx * offerSnapInterval,
-                animated: true,
-              });
-              setOfferIndex(idx);
-            }}
+            contentContainerStyle={styles.popularList}
+            renderItem={renderPopularItem}
           />
         </View>
-      ) : null}
 
-      {/* Categories 4-column Grid */}
-      <View style={styles.sectionBlock}>
+        {/* Recommended Near You Header */}
         <SectionHeader
-          title="Categories"
-          actionLabel={
-            categories.length > 8
-              ? showAllCategories
-                ? 'Show less'
-                : 'See all'
-              : undefined
-          }
-          onActionPress={() => setShowAllCategories((prev) => !prev)}
-        />
-        <View style={styles.catGrid}>
-          {visibleCategories.map((cat) => (
-            <View key={cat.id} style={styles.catCell}>
-              <CategoryItem
-                category={cat}
-                onPress={() =>
-                  router.push({
-                    pathname: '/(tabs)/explore',
-                    params: { categoryId: cat.id },
-                  })
-                }
-              />
-            </View>
-          ))}
-        </View>
-      </View>
-
-      {/* Popular Services Horizontal FlatList */}
-      <View style={styles.sectionBlock}>
-        <SectionHeader
-          title="Popular Services"
-          actionLabel="Explore"
-          onActionPress={() => router.push('/(tabs)/explore')}
-        />
-        <FlatList
-          data={popularServices}
-          keyExtractor={(item) => item.id}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.popularList}
-          renderItem={renderPopularItem}
+          title="Recommended Near You"
+          subtitle={`Available around ${location.area}`}
         />
       </View>
-
-      {/* Recommended Near You Header */}
-      <SectionHeader
-        title="Recommended Near You"
-        subtitle={`Available around ${location.area}`}
-      />
-    </View>
+    ),
+    [
+      categories.length,
+      location.area,
+      offerScrollX,
+      offerSnapInterval,
+      offers,
+      popularServices,
+      renderOfferItem,
+      renderPopularItem,
+      showAllCategories,
+      visibleCategories,
+    ]
   );
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={TOP_EDGES}>
       {/* Sticky Top Header + Search Bar */}
       <View style={styles.topBar}>
         <View style={styles.headerRow}>
@@ -365,7 +389,7 @@ export default function HomeScreen() {
         <FlatList
           data={recommendedServices}
           keyExtractor={(item) => item.id}
-          ListHeaderComponent={renderHeaderSection()}
+          ListHeaderComponent={headerSectionElement}
           ListEmptyComponent={
             <EmptyState
               icon="construct-outline"

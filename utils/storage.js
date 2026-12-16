@@ -12,6 +12,8 @@ export const STORAGE_KEYS = {
   BOOKINGS: 'nearfix_bookings_v1',
   ADDRESSES: 'nearfix_addresses_v1',
   REVIEWS: 'nearfix_user_reviews_v1',
+  TICKETS: 'nearfix_support_tickets_v1',
+  SETTINGS: 'nearfix_user_settings_v1',
 };
 
 // In-memory fallback when SecureStore and Web localStorage are unavailable (e.g., SSR/tests)
@@ -218,35 +220,36 @@ export const recentSearchesStorage = {
   },
 };
 
-export const bookingsStorage = {
-  async getBookings() {
-    const items = await getJsonItem(STORAGE_KEYS.BOOKINGS, []);
-    return Array.isArray(items) ? items : [];
+export const settingsStorage = {
+  async getSettings(fallback = null) {
+    return getJsonItem(STORAGE_KEYS.SETTINGS, fallback);
   },
-  async saveBookings(items) {
-    await setJsonItem(STORAGE_KEYS.BOOKINGS, Array.isArray(items) ? items : []);
-  },
-};
-
-export const addressesStorage = {
-  async getAddresses(fallback = null) {
-    const items = await getJsonItem(STORAGE_KEYS.ADDRESSES, fallback);
-    return Array.isArray(items) ? items : fallback;
-  },
-  async saveAddresses(items) {
-    await setJsonItem(STORAGE_KEYS.ADDRESSES, Array.isArray(items) ? items : []);
+  async saveSettings(settings) {
+    await setJsonItem(STORAGE_KEYS.SETTINGS, settings);
   },
 };
 
-export const reviewsStorage = {
-  async getReviews() {
-    const items = await getJsonItem(STORAGE_KEYS.REVIEWS, []);
-    return Array.isArray(items) ? items : [];
-  },
-  async addReview(review) {
-    const existing = await this.getReviews();
-    const updated = [review, ...existing.filter((r) => r.id !== review.id)];
-    await setJsonItem(STORAGE_KEYS.REVIEWS, updated);
-    return updated;
-  },
-};
+async function removeJsonKey(key) {
+  try {
+    await AsyncStorage.removeItem(key);
+  } catch {
+    // Ignore AsyncStorage remove failures in non-native environments
+  }
+  const webStore = getWebStorage();
+  if (webStore) {
+    webStore.removeItem(key);
+  }
+  memoryFallback.delete(key);
+}
+
+export async function clearUserScopedStorage({ includeOnboarding = false } = {}) {
+  await Promise.all([
+    tokenStorage.clearSession(),
+    removeJsonKey(STORAGE_KEYS.CART),
+    removeJsonKey(STORAGE_KEYS.SETTINGS),
+    removeJsonKey(STORAGE_KEYS.RECENT_SEARCHES),
+    ...(includeOnboarding
+      ? [onboardingStorage.reset(), removeJsonKey(STORAGE_KEYS.LOCATION)]
+      : []),
+  ]);
+}

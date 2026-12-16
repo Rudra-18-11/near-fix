@@ -1,0 +1,61 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "local"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "environment": "development",
+      "channel": "development",
+      "env": {
+        "APP_ENV": "development",
+        "EXPO_PUBLIC_APP_ENV": "development",
+        "EXPO_PUBLIC_API_URL": "http://10.0.2.2:8080/api",
+        "EXPO_PUBLIC_USE_MOCKS": "false",
+        "EXPO_PUBLIC_ENABLE_PAYMENTS": "true",
+        "EXPO_PUBLIC_ENABLE_PAY_AFTER_SERVICE": "true",
+        "EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS": "false",
+        "EXPO_PUBLIC_ENABLE_DEBUG_TOOLS": "true"
+      }
+    },
+    "staging": {
+      "distribution": "internal",
+      "environment": "preview",
+      "channel": "staging",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "APP_ENV": "staging",
+        "EXPO_PUBLIC_APP_ENV": "staging",
+        "EXPO_PUBLIC_API_URL": "https://staging-api.nearfix.app/api",
+        "EXPO_PUBLIC_USE_MOCKS": "false",
+        "EXPO_PUBLIC_ENABLE_PAYMENTS": "true",
+        "EXPO_PUBLIC_ENABLE_PAY_AFTER_SERVICE": "true",
+        "EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS": "true",
+        "EXPO_PUBLIC_ENABLE_DEBUG_TOOLS": "true"
+      }
+    },
+    "production": {
+      "distribution": "store",
+      "environment": "production",
+      "channel": "production",
+      "autoIncrement": true,
+      "env": {
+        "APP_ENV": "production",
+        "EXPO_PUBLIC_APP_ENV": "production",
+        "EXPO_PUBLIC_API_URL": "https://api.nearfix.app/api",
+        "EXPO_PUBLIC_USE_MOCKS": "false",
+        "EXPO_PUBLIC_ENABLE_PAYMENTS": "true",
+        "EXPO_PUBLIC_ENABLE_PAY_AFTER_SERVICE": "true",
+        "EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS": "true",
+        "EXPO_PUBLIC_ENABLE_DEBUG_TOOLS": "false"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

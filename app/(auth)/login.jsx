@@ -49,6 +49,9 @@ export default function LoginScreen() {
       await login({ identifier: cleanIdentifier, password: cleanPassword });
       router.replace('/(tabs)');
     } catch (err) {
+      if (err?.fieldErrors) {
+        setErrors((prev) => ({ ...prev, ...err.fieldErrors }));
+      }
       const msg =
         err?.response?.data?.message ||
         err?.message ||

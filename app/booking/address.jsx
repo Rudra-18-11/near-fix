@@ -50,6 +50,7 @@ export default function AddressSelectionScreen() {
   const [formVisible, setFormVisible] = useState(false);
   const [editingAddress, setEditingAddress] = useState(null);
   const [savingAddress, setSavingAddress] = useState(false);
+  const [addressServerErrors, setAddressServerErrors] = useState(null);
 
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -76,6 +77,7 @@ export default function AddressSelectionScreen() {
   const handleSaveAddress = async (formValues) => {
     setSavingAddress(true);
     setActionError(null);
+    setAddressServerErrors(null);
     try {
       if (formValues.id) {
         const updated = await updateAddress(formValues.id, formValues);
@@ -87,7 +89,11 @@ export default function AddressSelectionScreen() {
       setFormVisible(false);
       setEditingAddress(null);
     } catch (err) {
-      setActionError(err?.message || 'Unable to save address.');
+      if (err?.fieldErrors) {
+        setAddressServerErrors(err.fieldErrors);
+      } else {
+        setActionError(err?.message || 'Unable to save address.');
+      }
     } finally {
       setSavingAddress(false);
     }
@@ -232,10 +238,12 @@ export default function AddressSelectionScreen() {
         visible={formVisible}
         initialAddress={editingAddress}
         saving={savingAddress}
+        serverErrors={addressServerErrors}
         onSave={handleSaveAddress}
         onClose={() => {
           setFormVisible(false);
           setEditingAddress(null);
+          setAddressServerErrors(null);
         }}
       />
 

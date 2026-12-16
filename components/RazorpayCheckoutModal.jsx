@@ -110,7 +110,7 @@ export function RazorpayCheckoutModal({
               <Text style={styles.amountValue}>{formatCurrency(amountInRupees)}</Text>
             </View>
             <View style={styles.sandboxPill}>
-              <Ionicons name="shield-checkmark" size={12} color="#10B981" />
+              <Ionicons name="shield-checkmark" size={12} color={COLORS.success} />
               <Text style={styles.sandboxText}>Secured Checkout</Text>
             </View>
           </View>
@@ -204,7 +204,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   header: {
-    backgroundColor: '#0F172A',
+    backgroundColor: COLORS.darkCard,
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.lg,
     flexDirection: 'row',
@@ -217,30 +217,28 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
   logoBox: {
-    width: 38,
-    height: 38,
+    width: SPACING.xxxl + SPACING.xs,
+    height: SPACING.xxxl + SPACING.xs,
     borderRadius: RADIUS.sm,
     backgroundColor: COLORS.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   logoText: {
+    ...TYPOGRAPHY.bodySemi,
     color: COLORS.white,
-    fontWeight: '800',
-    fontSize: 15,
   },
   merchantName: {
+    ...TYPOGRAPHY.bodySemi,
     color: COLORS.white,
-    fontWeight: '700',
-    fontSize: 15,
   },
   orderId: {
-    color: '#94A3B8',
-    fontSize: 11,
+    ...TYPOGRAPHY.micro,
+    color: COLORS.inkMuted,
     marginTop: 2,
   },
   amountBanner: {
-    backgroundColor: '#1E293B',
+    backgroundColor: COLORS.ink,
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
     flexDirection: 'row',
@@ -248,28 +246,25 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   amountLabel: {
-    color: '#CBD5E1',
-    fontSize: 11,
-    fontWeight: '600',
+    ...TYPOGRAPHY.micro,
+    color: COLORS.border,
   },
   amountValue: {
+    ...TYPOGRAPHY.h2,
     color: COLORS.white,
-    fontSize: 20,
-    fontWeight: '800',
   },
   sandboxPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: 'rgba(16, 185, 129, 0.14)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    gap: SPACING.xs,
+    backgroundColor: COLORS.successLight,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.xs,
     borderRadius: RADIUS.full,
   },
   sandboxText: {
-    color: '#34D399',
-    fontSize: 11,
-    fontWeight: '700',
+    ...TYPOGRAPHY.micro,
+    color: COLORS.success,
   },
   body: {
     padding: SPACING.lg,
@@ -347,8 +342,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     borderRadius: RADIUS.sm,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 10,
-    fontSize: 14,
+    paddingVertical: SPACING.sm,
+    ...TYPOGRAPHY.body,
     color: COLORS.ink,
   },
   footer: {
@@ -360,13 +355,12 @@ const styles = StyleSheet.create({
   payBtn: {
     backgroundColor: COLORS.primary,
     borderRadius: RADIUS.md,
-    paddingVertical: 14,
+    paddingVertical: SPACING.md,
     alignItems: 'center',
   },
   payBtnText: {
+    ...TYPOGRAPHY.h3,
     color: COLORS.white,
-    fontWeight: '800',
-    fontSize: 16,
   },
   failLink: {
     alignItems: 'center',

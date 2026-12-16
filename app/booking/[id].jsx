@@ -63,29 +63,36 @@ export default function BookingStatusScreen() {
     [activeBookingId],
   );
 
-  const fetchLatest = useCallback(async () => {
-    if (!bookingId) return;
-    try {
-      const data = await getBookingById(bookingId);
-      setBooking(data);
-      if (data) upsertBookingState(data);
-      setError('');
-    } catch (err) {
-      setError(err?.message || 'Unable to load booking status.');
-    } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
-    }
-  }, [bookingId, upsertBookingState]);
+  const fetchLatest = useCallback(
+    async (signal) => {
+      if (!bookingId) return;
+      try {
+        const data = await getBookingById(bookingId, { signal });
+        setBooking(data);
+        if (data) upsertBookingState(data);
+        setError('');
+      } catch (err) {
+        if (!err?.isCanceled) {
+          setError(err?.message || 'Unable to load booking status.');
+        }
+      } finally {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
+    },
+    [bookingId, upsertBookingState],
+  );
 
   useFocusEffect(
     useCallback(() => {
-      fetchLatest();
+      const controller = new AbortController();
+      fetchLatest(controller.signal);
       pollTimerRef.current = setInterval(() => {
-        fetchLatest();
+        fetchLatest(controller.signal);
       }, 10000);
 
       return () => {
+        controller.abort();
         if (pollTimerRef.current) {
           clearInterval(pollTimerRef.current);
           pollTimerRef.current = null;

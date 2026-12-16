@@ -39,4 +39,6 @@ export const COLORS = {
   darkCard: '#111827',
   white: '#FFFFFF',
   black: '#000000',
+  overlay: 'rgba(15, 23, 42, 0.5)',
+  transparent: 'transparent',
 };

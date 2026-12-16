@@ -80,6 +80,9 @@ export default function SignupScreen() {
         params: { phone: payload.phone },
       });
     } catch (err) {
+      if (err?.fieldErrors) {
+        setErrors((prev) => ({ ...prev, ...err.fieldErrors }));
+      }
       const msg =
         err?.response?.data?.message ||
         err?.message ||

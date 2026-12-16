@@ -34,11 +34,11 @@ export default function SplashScreenView() {
     if (!isReady || hasRedirectedRef.current) return;
     hasRedirectedRef.current = true;
 
-    const targetHref = !hasSeenOnboarding
-      ? '/onboarding'
-      : !token
-        ? '/(auth)/login'
-        : '/(tabs)';
+    const targetHref = token
+      ? '/(tabs)'
+      : !hasSeenOnboarding
+        ? '/onboarding'
+        : '/(auth)/login';
 
     router.replace(targetHref);
   }, [hasSeenOnboarding, isReady, token]);

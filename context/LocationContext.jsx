@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 import { CONFIG } from '../constants/config';
 import { detectCurrentLocation } from '../services/locationService';
@@ -98,19 +98,19 @@ export function LocationProvider({ children }) {
     return nextLoc;
   }, []);
 
-  return (
-    <LocationContext.Provider
-      value={{
-        location,
-        permissionDenied,
-        isLocating,
-        locationError,
-        refreshLocation,
-        selectLocation,
-      }}>
-      {children}
-    </LocationContext.Provider>
+  const value = useMemo(
+    () => ({
+      location,
+      permissionDenied,
+      isLocating,
+      locationError,
+      refreshLocation,
+      selectLocation,
+    }),
+    [isLocating, location, locationError, permissionDenied, refreshLocation, selectLocation]
   );
+
+  return <LocationContext.Provider value={value}>{children}</LocationContext.Provider>;
 }
 
 export function useLocationContext() {

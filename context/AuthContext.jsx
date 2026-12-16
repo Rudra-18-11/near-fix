@@ -1,8 +1,14 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
+import { USE_MOCKS } from '../constants/config';
 import { setOnUnauthorizedHandler } from '../services/api';
 import { authService } from '../services/authService';
-import { onboardingStorage, tokenStorage } from '../utils/storage';
+import { userService } from '../services/userService';
+import {
+  clearUserScopedStorage,
+  onboardingStorage,
+  tokenStorage,
+} from '../utils/storage';
 
 export const AuthContext = createContext(undefined);
 
@@ -12,6 +18,7 @@ export function AuthProvider({ children }) {
   const [isLoading, setIsLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
   const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState(false);
+  const [authClearReason, setAuthClearReason] = useState(null);
 
   const loadSessionFromStorage = useCallback(async () => {
     const [storedToken, storedUser, onboardingSeen] = await Promise.all([
@@ -26,31 +33,64 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
+  const verifyStoredSession = useCallback(
+    async ({ signal } = {}) => {
+      const { storedToken, storedUser, onboardingSeen } =
+        await loadSessionFromStorage();
+      setHasCompletedOnboarding(onboardingSeen);
+
+      if (!storedToken) {
+        return { token: null, user: null, onboardingSeen };
+      }
+
+      if (USE_MOCKS) {
+        return storedUser
+          ? { token: storedToken, user: storedUser, onboardingSeen }
+          : { token: null, user: null, onboardingSeen };
+      }
+
+      try {
+        const freshUser = await authService.getMe({ signal });
+        if (freshUser) {
+          await tokenStorage.saveSession({ user: freshUser });
+          return { token: storedToken, user: freshUser, onboardingSeen };
+        }
+        await tokenStorage.clearSession();
+        return { token: null, user: null, onboardingSeen };
+      } catch (err) {
+        if (err?.isCanceled) throw err;
+        if (err?.isNetworkError && storedUser) {
+          return { token: storedToken, user: storedUser, onboardingSeen };
+        }
+        await tokenStorage.clearSession();
+        return { token: null, user: null, onboardingSeen };
+      }
+    },
+    [loadSessionFromStorage],
+  );
+
   const restoreSession = useCallback(async () => {
     setIsLoading(true);
     setAuthError(null);
     try {
-      const { storedToken, storedUser, onboardingSeen } = await loadSessionFromStorage();
-      setHasCompletedOnboarding(onboardingSeen);
-      if (storedToken && storedUser) {
-        setToken(storedToken);
-        setUser(storedUser);
-      } else {
+      const session = await verifyStoredSession();
+      setAuthClearReason(null);
+      setToken(session.token);
+      setUser(session.user);
+    } catch (err) {
+      if (!err?.isCanceled) {
+        setHasCompletedOnboarding(false);
         setToken(null);
         setUser(null);
       }
-    } catch {
-      // Storage failure falls back cleanly to unauthenticated onboarding state
-      setHasCompletedOnboarding(false);
-      setToken(null);
-      setUser(null);
     } finally {
       setIsLoading(false);
     }
-  }, [loadSessionFromStorage]);
+  }, [verifyStoredSession]);
 
   useEffect(() => {
     setOnUnauthorizedHandler(() => {
+      setAuthClearReason('expired');
       setToken(null);
       setUser(null);
     });
@@ -58,21 +98,18 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
+
     (async () => {
       try {
-        const { storedToken, storedUser, onboardingSeen } = await loadSessionFromStorage();
+        const session = await verifyStoredSession({ signal: controller.signal });
         if (!active) return;
-        setHasCompletedOnboarding(onboardingSeen);
-        if (storedToken && storedUser) {
-          setToken(storedToken);
-          setUser(storedUser);
-        } else {
-          setToken(null);
-          setUser(null);
-        }
-      } catch {
-        if (!active) return;
+        setAuthClearReason(null);
+        setToken(session.token);
+        setUser(session.user);
+      } catch (err) {
+        if (!active || err?.isCanceled) return;
         setHasCompletedOnboarding(false);
         setToken(null);
         setUser(null);
@@ -83,8 +120,9 @@ export function AuthProvider({ children }) {
 
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [loadSessionFromStorage]);
+  }, [verifyStoredSession]);
 
   const completeOnboarding = useCallback(async () => {
     await onboardingStorage.markSeen();
@@ -97,6 +135,7 @@ export function AuthProvider({ children }) {
       accessToken: res.token,
       user: res.user,
     });
+    setAuthClearReason(null);
     setToken(res.token);
     setUser(res.user);
     return res;
@@ -116,6 +155,7 @@ export function AuthProvider({ children }) {
       accessToken: res.token,
       user: res.user,
     });
+    setAuthClearReason(null);
     setToken(res.token);
     setUser(res.user);
     return res;
@@ -132,33 +172,60 @@ export function AuthProvider({ children }) {
   );
 
   const logout = useCallback(async () => {
-    await tokenStorage.clearSession();
+    await clearUserScopedStorage({ includeOnboarding: false });
+    setAuthClearReason('manual');
     setToken(null);
     setUser(null);
   }, []);
 
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        token,
-        isAuthenticated: Boolean(token && user),
-        isLoading,
-        authError,
-        hasCompletedOnboarding,
-        restoreSession,
-        retryHydration: restoreSession,
-        completeOnboarding,
-        login,
-        signup,
-        sendOtp,
-        verifyOtp,
-        updateUserProfile,
-        logout,
-      }}>
-      {children}
-    </AuthContext.Provider>
+  const deleteAccount = useCallback(async () => {
+    await userService.deleteAccount();
+    setAuthClearReason('manual');
+    setHasCompletedOnboarding(false);
+    setToken(null);
+    setUser(null);
+  }, []);
+
+  const value = useMemo(
+    () => ({
+      user,
+      token,
+      isAuthenticated: Boolean(token && user),
+      isLoading,
+      authError,
+      authClearReason,
+      hasCompletedOnboarding,
+      restoreSession,
+      retryHydration: restoreSession,
+      completeOnboarding,
+      login,
+      signup,
+      sendOtp,
+      verifyOtp,
+      updateUserProfile,
+      logout,
+      deleteAccount,
+    }),
+    [
+      authClearReason,
+      authError,
+      completeOnboarding,
+      deleteAccount,
+      hasCompletedOnboarding,
+      isLoading,
+      login,
+      logout,
+      restoreSession,
+      sendOtp,
+      signup,
+      token,
+      updateUserProfile,
+      user,
+      verifyOtp,
+    ]
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuthContext() {

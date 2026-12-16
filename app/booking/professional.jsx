@@ -79,10 +79,12 @@ export default function SelectProfessionalScreen() {
   }, [isEditingFromSummary]);
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
     if (!serviceId) {
       return () => {
         active = false;
+        controller.abort();
       };
     }
 
@@ -92,12 +94,13 @@ export default function SelectProfessionalScreen() {
           lat,
           lng,
           sortBy,
+          signal: controller.signal,
         });
         if (!active) return;
         setPros(list);
         setError(null);
       } catch (err) {
-        if (!active) return;
+        if (!active || err?.isCanceled) return;
         setError(err?.message || 'Unable to load nearby professionals.');
       } finally {
         if (active) setIsLoading(false);
@@ -106,6 +109,7 @@ export default function SelectProfessionalScreen() {
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [lat, lng, retryTick, serviceId, sortBy]);
 

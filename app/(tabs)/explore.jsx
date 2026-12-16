@@ -97,6 +97,7 @@ export default function ExploreScreen() {
   }, [shouldFocusSearch]);
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
     const requestId = ++requestIdRef.current;
 
@@ -109,6 +110,7 @@ export default function ExploreScreen() {
           minRating,
           page: 1,
           pageSize: PAGE_SIZE,
+          signal: controller.signal,
         });
 
         if (!active || requestId !== requestIdRef.current) return;
@@ -127,7 +129,7 @@ export default function ExploreScreen() {
           }
         }
       } catch (err) {
-        if (!active || requestId !== requestIdRef.current) return;
+        if (!active || requestId !== requestIdRef.current || err?.isCanceled) return;
         setError(err?.message || 'Unable to load services right now.');
       } finally {
         if (active && requestId === requestIdRef.current) {
@@ -139,6 +141,7 @@ export default function ExploreScreen() {
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [debouncedQuery, minRating, refreshTick, selectedCategory, sortBy]);
 

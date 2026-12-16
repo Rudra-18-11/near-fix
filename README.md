@@ -1,51 +1,66 @@
 # NearFix Customer
 
-Home-services booking mobile app built with **Expo (SDK 58)**, **Expo Router**, **JavaScript only (`.js` / `.jsx`)**, **React Native `StyleSheet`**, **Axios + JWT (`expo-secure-store`)**, `expo-location`, and `@expo/vector-icons`, prepared for the **Java + Spring Boot + MySQL** backend (Phase 8).
+Home-services booking mobile app built with React Native, Expo (SDK 58), Expo Router, JavaScript, and `StyleSheet`.
 
-## Project Structure
+## Setup
+
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+2. Optional environment config (`.env`):
+   ```env
+   EXPO_PUBLIC_API_URL=http://localhost:8080
+   ```
+   When `EXPO_PUBLIC_API_URL` is omitted, all services automatically run in **mock-first** mode backed by local fixtures (`data/`) and persistent device storage (`utils/storage.js`).
+3. Start the app:
+   ```bash
+   npx expo start
+   ```
+   - Press `a` for Android emulator, `i` for iOS simulator, or `w` for Web.
+   - Mock OTP for signup/login/phone-change verification: **`123456`**.
+   - Mock promo codes during booking checkout: **`NEARFIX50`** (Rs. 50 off) and **`WELCOME10`** (10% off).
+4. Lint & verify:
+   ```bash
+   npx eslint .
+   npx expo lint
+   ```
+
+## Folder Structure
 
 ```text
-nearfix-customer/
+near-fix/
 ├── app/
-│   ├── _layout.jsx            # Root layout, AuthProvider/BookingProvider, auth guard
-│   ├── index.jsx              # Splash & redirect logic
-│   ├── onboarding.jsx         # 3-slide onboarding
-│   ├── (auth)/
-│   │   ├── _layout.jsx
-│   │   ├── login.jsx
-│   │   ├── signup.jsx
-│   │   └── otp.jsx
-│   ├── (tabs)/
-│   │   ├── _layout.jsx
-│   │   ├── index.jsx          # Home: location selector, search, offers, categories, popular
-│   │   ├── explore.jsx        # Nearby professionals discovery & filters
-│   │   ├── bookings.jsx       # Active bookings & history
-│   │   └── profile.jsx        # Personal details, saved addresses, support & settings
-│   ├── service/[id].jsx       # Service details, inclusions, pricing, nearby pros
-│   ├── category/[id].jsx      # Category services & pros
-│   ├── pro/[id].jsx           # Professional profile, ratings & reviews
-│   └── booking/
-│       ├── confirm.jsx        # Select pro, date/time slot, address & payment
-│       └── [id].jsx           # Live status timeline, Start OTP, receipt & review
-├── components/                # Button, Input, Card, ServiceCard, ProfessionalCard, RatingStars, SectionHeader, EmptyState, Loader, etc.
-├── constants/                 # colors.js, typography.js, spacing.js, theme.js, config.js
-├── hooks/                     # useAuth.js, useLocation.js, useDebounce.js, useBooking.js
-├── services/                  # api.js, authService.js, serviceCatalog.js, bookingService.js, locationService.js
-├── context/                   # AuthContext.jsx, BookingContext.jsx
-├── utils/                     # validators.js, formatters.js, storage.js
-├── data/                      # mockData.js
-└── assets/                    # images, fonts, icons
+│   ├── _layout.jsx                 # Root Stack, AuthProvider, BookingProvider, auth guard
+│   ├── index.jsx                   # Animated splash & bootstrap router
+│   ├── onboarding.jsx              # 3-slide onboarding flow
+│   ├── (auth)/                     # login.jsx, signup.jsx, otp.jsx
+│   ├── (tabs)/                     # index.jsx (Home), explore.jsx, bookings.jsx, profile.jsx
+│   ├── service/                    # [id].jsx, reviews/[id].jsx
+│   ├── booking/                    # professional.jsx, schedule.jsx, address.jsx, summary.jsx, payment.jsx, success.jsx, [id].jsx
+│   ├── profile/                    # edit.jsx, change-password.jsx, addresses.jsx, support.jsx, support/ticket.jsx, settings.jsx, about.jsx, terms.jsx, privacy.jsx
+│   ├── category/[id].jsx           # Category service listing helper route
+│   └── pro/[id].jsx                # Professional detail helper route
+├── components/                     # Reusable design-system UI components
+├── constants/                      # colors.js, typography.js, spacing.js, theme.js, config.js
+├── context/                        # AuthContext.jsx, LocationContext.jsx, BookingContext.jsx
+├── data/                           # Local mock datasets (categories, services, professionals, reviews, slots, addresses, offers, paymentMethods)
+├── hooks/                          # useAppBootstrap.js, useAuth.js, useBooking.js, useDebounce.js, useLocation.js
+├── services/                       # Axios instance + mock-first service layer
+└── utils/                          # formatters.js, storage.js, validators.js
 ```
 
-## Quick Start
+## Services Ready for Phase 8 Backend Integration
 
-```bash
-npm install
-npx expo start
-```
+Every file in `services/` already checks `isBackendConfigured` (`EXPO_PUBLIC_API_URL`) and matches the Spring Boot REST contract:
 
-### Lint
-
-```bash
-npx expo lint
-```
+| Service | Endpoints Covered |
+| --- | --- |
+| `services/api.js` | Shared Axios client with JWT bearer request interceptor & 401 session-clear response interceptor |
+| `services/authService.js` | `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/send-otp`, `POST /api/auth/verify-otp` |
+| `services/userService.js` | `GET /api/users/me`, `PUT /api/users/me`, `PUT /api/users/me/password`, `DELETE /api/users/me`, `GET/PUT /api/users/me/settings` |
+| `services/serviceCatalog.js` | `GET /api/categories`, `GET /api/services`, `GET /api/services/{id}`, `GET /api/professionals`, `GET /api/services/{id}/reviews`, `GET /api/offers` |
+| `services/bookingService.js` | `GET /api/bookings/slots`, `POST /api/bookings`, `GET /api/bookings`, `GET /api/bookings/{id}`, `PATCH /api/bookings/{id}/cancel`, `POST /api/bookings/{id}/rebook`, `POST /api/bookings/{id}/reviews` |
+| `services/addressService.js` | `GET /api/addresses`, `POST /api/addresses`, `PUT /api/addresses/{id}`, `DELETE /api/addresses/{id}`, `PATCH /api/addresses/{id}/default` |
+| `services/paymentService.js` | `POST /api/payments/initiate` |
+| `services/supportService.js` | `GET /api/support/faqs`, `GET /api/support/tickets`, `POST /api/support/tickets` |
