@@ -1,0 +1,42 @@
+export const COLORS = {
+  primary: '#4F46E5',
+  primaryDark: '#3730A3',
+  primaryLight: '#EEF2FF',
+  primaryMuted: '#C7D2FE',
+
+  accent: '#059669',
+  accentDark: '#047857',
+  accentLight: '#ECFDF5',
+
+  ink: '#0F172A',
+  inkPrimary: '#0F172A',
+  inkSecondary: '#475569',
+  inkMuted: '#94A3B8',
+  border: '#E2E8F0',
+  borderLight: '#F1F5F9',
+  surface: '#FFFFFF',
+  background: '#F8FAFC',
+
+  success: '#059669',
+  successLight: '#ECFDF5',
+  warning: '#D97706',
+  warningLight: '#FFFBEB',
+  danger: '#DC2626',
+  dangerLight: '#FEF2F2',
+  info: '#0284C7',
+  infoLight: '#F0F9FF',
+
+  purple: '#7C3AED',
+  purpleLight: '#EDE9FE',
+  pink: '#DB2777',
+  pinkLight: '#FCE7F3',
+  teal: '#0D9488',
+  tealLight: '#CCFBF1',
+  orange: '#B45309',
+  orangeLight: '#FFEDD5',
+
+  amber: '#F59E0B',
+  darkCard: '#111827',
+  white: '#FFFFFF',
+  black: '#000000',
+};
