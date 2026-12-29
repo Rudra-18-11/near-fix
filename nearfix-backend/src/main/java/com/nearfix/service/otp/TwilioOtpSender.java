@@ -2,7 +2,6 @@ package com.nearfix.service.otp;
 
 import com.nearfix.config.AppProperties;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
@@ -15,7 +14,6 @@ import java.util.Base64;
 
 @Slf4j
 @Component
-@ConditionalOnExpression("!${app.otp.mock:true} && '${app.otp.provider:msg91}'.equalsIgnoreCase('twilio')")
 public class TwilioOtpSender implements OtpSender {
 
     private final AppProperties appProperties;

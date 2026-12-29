@@ -20,7 +20,8 @@ public class JwtService {
     public JwtService(AppProperties appProperties) {
         String secret = appProperties.getJwt().getSecret();
         if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < 32) {
-            throw new IllegalStateException("app.jwt.secret must be at least 32 bytes (256 bits) long.");
+            throw new IllegalStateException(
+                    "JWT_SECRET environment variable is required and must be at least 32 characters (256 bits) long.");
         }
         this.signingKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.expirationMs = appProperties.getJwt().getExpirationMs();

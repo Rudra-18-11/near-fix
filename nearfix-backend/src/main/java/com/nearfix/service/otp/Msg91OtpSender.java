@@ -2,7 +2,6 @@ package com.nearfix.service.otp;
 
 import com.nearfix.config.AppProperties;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -12,7 +11,6 @@ import java.util.Map;
 
 @Slf4j
 @Component
-@ConditionalOnExpression("!${app.otp.mock:true} && '${app.otp.provider:msg91}'.equalsIgnoreCase('msg91')")
 public class Msg91OtpSender implements OtpSender {
 
     private final AppProperties appProperties;
