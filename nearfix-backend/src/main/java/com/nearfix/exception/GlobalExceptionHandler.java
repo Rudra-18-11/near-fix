@@ -3,6 +3,7 @@ package com.nearfix.exception;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -103,6 +104,16 @@ public class GlobalExceptionHandler {
         return buildResponse(
                 HttpStatus.UNSUPPORTED_MEDIA_TYPE,
                 "Unsupported content type. Expected application/json.",
+                request.getRequestURI(),
+                null);
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiErrorResponse> handleDataIntegrityViolation(
+            DataIntegrityViolationException ex, HttpServletRequest request) {
+        return buildResponse(
+                HttpStatus.CONFLICT,
+                "Operation conflicts with existing data or related records.",
                 request.getRequestURI(),
                 null);
     }

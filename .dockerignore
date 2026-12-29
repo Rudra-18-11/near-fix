@@ -1,0 +1,37 @@
+# Dependencies & caches
+node_modules/
+.expo/
+.expo-shared/
+dist/
+web-build/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Environment & secrets (never bake local env files into image layers)
+.env
+.env.*
+!.env*.example
+
+# Native / mobile folders & keys
+android/
+ios/
+.kotlin/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+
+# Backend & docs (built in their own context)
+nearfix-backend/
+docs/
+*.md
+
+# Git & IDE
+.git/
+.gitignore
+.vscode/
+.idea/
+.DS_Store
