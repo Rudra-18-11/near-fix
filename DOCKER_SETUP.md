@@ -29,9 +29,9 @@ This guide explains how to build, run, verify, and operate the Dockerized **Near
 ```
 
 ### Container Structure
-- **Customer Frontend (`./Dockerfile`, `nginx.conf`, `.dockerignore`)**
+- **Customer Frontend (`./Dockerfile`, `docker/nginx-entrypoint.sh`, `nginx.conf`, `.dockerignore`)**
   - **Builder stage** (`node:22-alpine`): runs `npm ci` and `npx expo export --platform web --output-dir dist` with public build-time flags (`EXPO_PUBLIC_*`).
-  - **Runtime stage** (`nginx:1.27-alpine`): serves static bundles on port `80` (`3000` on host), handles Expo Router client/HTML routing via `try_files`, reverse-proxies `/api/*` and `/actuator/*` to `backend:8080`, and exposes `/healthz`.
+  - **Runtime stage** (`nginx:1.27-alpine`): generates `/etc/nginx/conf.d/default.conf` on startup via `docker/nginx-entrypoint.sh` using `PORT` (default `80`) and `BACKEND_URL` (with `/etc/resolv.conf` IPv4/IPv6 resolver and variable-based `proxy_pass`), handles Expo Router client/HTML routing via `try_files`, reverse-proxies `/api/*` and `/actuator/*`, and exposes `/healthz`.
 - **Backend API (`./nearfix-backend/Dockerfile`, `nearfix-backend/.dockerignore`)**
   - **Builder stage** (`maven:3.9.9-eclipse-temurin-17-alpine`): caches dependencies and packages the Spring Boot executable JAR (`mvn -B -Dmaven.test.skip=true package`).
   - **Runtime stage** (`eclipse-temurin:17-jre-alpine`): runs as a non-root `nearfix` user on port `8080` with container-aware JVM flags and `/actuator/health` healthcheck.
@@ -121,3 +121,16 @@ This guide explains how to build, run, verify, and operate the Dockerized **Near
   Change `FRONTEND_PORT`, `BACKEND_PORT`, or `DB_PORT` in `.env` (for example `DB_PORT=3307`) without touching container internal ports.
 - **CORS blocked in browser**:
   Verify the browser origin (scheme + host + port) is listed in `CORS_ALLOWED_ORIGINS` in `.env` and recreate the backend container (`docker compose up -d backend`).
+
+---
+
+## 7. Railway Deployment Notes
+
+When deploying `frontend`, `backend`, and `MySQL` as separate Railway services:
+
+- **Frontend service (`./Dockerfile`)**:
+  - Set `BACKEND_URL=http://${{nearfix-backend.RAILWAY_PRIVATE_DOMAIN}}:${{nearfix-backend.PORT}}` (replacing `nearfix-backend` with your actual backend service name in Railway), or use the backend's public `https://...` URL if private networking is disabled.
+  - Railway injects `PORT` automatically; Nginx binds to `$PORT` and discovers Railway's internal IPv6/IPv4 DNS resolver from `/etc/resolv.conf` on startup.
+- **Backend service (`./nearfix-backend/Dockerfile`)**:
+  - Set `SPRING_PROFILES_ACTIVE=prod`, `JWT_SECRET`, `CORS_ALLOWED_ORIGINS`, `OTP_MOCK`, and reference Railway MySQL variables (`MYSQLHOST`, `MYSQLPORT`, `MYSQLDATABASE`, `MYSQLUSER`, `MYSQLPASSWORD`).
+  - Remember to set **Root Directory** to `nearfix-backend` for the backend service.

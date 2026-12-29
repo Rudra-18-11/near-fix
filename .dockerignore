@@ -1,5 +1,6 @@
 # Dependencies & caches
 node_modules/
+**/node_modules/
 .expo/
 .expo-shared/
 dist/
@@ -24,14 +25,16 @@ ios/
 *.mobileprovision
 *.pem
 
-# Backend & docs (built in their own context)
+# Backend, unrelated workspace folders & docs
 nearfix-backend/
+rudra/
 docs/
 *.md
 
-# Git & IDE
+# Git & IDE/agent metadata
 .git/
 .gitignore
 .vscode/
 .idea/
+.claude/
 .DS_Store

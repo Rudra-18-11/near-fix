@@ -79,6 +79,9 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    environment:
+      PORT: 80
+      BACKEND_URL: ${BACKEND_URL:-http://backend:8080}
     ports:
       - "${FRONTEND_PORT:-3000}:80"
     networks:
