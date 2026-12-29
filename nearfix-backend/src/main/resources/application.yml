@@ -71,6 +71,11 @@ spring:
     username: ${DB_USERNAME:${MYSQLUSER:root}}
     password: ${DB_PASSWORD:${MYSQLPASSWORD:}}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      connection-timeout: 20000
+      initialization-fail-timeout: 10000
+      validation-timeout: 5000
+      keepalive-time: 300000
   jpa:
     show-sql: true
 
@@ -99,6 +104,10 @@ spring:
       maximum-pool-size: 10
       minimum-idle: 2
       connection-timeout: 20000
+      initialization-fail-timeout: 30000
+      validation-timeout: 5000
+      keepalive-time: 300000
+      max-lifetime: 1800000
   jpa:
     show-sql: false
 

@@ -22,7 +22,7 @@ USER nearfix
 
 EXPOSE 8080
 
-HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=6 \
+HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=6 \
   CMD sh -c 'wget -qO- "http://127.0.0.1:${PORT:-${SERVER_PORT:-8080}}/actuator/health" || exit 1'
 
 ENTRYPOINT ["java", "-XX:+UseContainerSupport", "-XX:MaxRAMPercentage=75.0", "-XX:+ExitOnOutOfMemoryError", "-jar", "/app/app.jar"]

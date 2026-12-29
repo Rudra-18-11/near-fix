@@ -26,7 +26,9 @@ class NearFixApplicationTests {
         mockMvc.perform(get("/api/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"))
-                .andExpect(jsonPath("$.service").value("nearfix-backend"));
+                .andExpect(jsonPath("$.service").value("nearfix-backend"))
+                .andExpect(jsonPath("$.database.status").value("UP"))
+                .andExpect(jsonPath("$.database.product").isString());
 
         mockMvc.perform(get("/actuator/health"))
                 .andExpect(status().isOk())

@@ -2,6 +2,7 @@ package com.nearfix.config;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.context.config.ConfigDataEnvironmentPostProcessor;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
 import org.springframework.boot.env.EnvironmentPostProcessor;
 import org.springframework.core.Ordered;
 import org.springframework.core.env.ConfigurableEnvironment;
@@ -38,31 +39,64 @@ public class MysqlUrlEnvironmentPostProcessor implements EnvironmentPostProcesso
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
         String existingDbUrl = environment.getProperty("DB_URL");
-        if (StringUtils.hasText(existingDbUrl) && existingDbUrl.trim().startsWith("jdbc:")) {
-            return;
-        }
-
-        String rawUri = findMysqlUri(environment);
-        if (!StringUtils.hasText(rawUri)) {
-            return;
-        }
-
-        ParsedMysqlUri parsed = parseMysqlUri(rawUri.trim());
-        if (parsed == null) {
-            return;
-        }
-
         Map<String, Object> overrides = new LinkedHashMap<>();
-        overrides.put("DB_URL", parsed.jdbcUrl());
 
-        if (!StringUtils.hasText(environment.getProperty("DB_USERNAME")) && StringUtils.hasText(parsed.username())) {
-            overrides.put("DB_USERNAME", parsed.username());
-        }
-        if (!StringUtils.hasText(environment.getProperty("DB_PASSWORD")) && parsed.password() != null) {
-            overrides.put("DB_PASSWORD", parsed.password());
+        if (!(StringUtils.hasText(existingDbUrl) && existingDbUrl.trim().startsWith("jdbc:"))) {
+            String rawUri = findMysqlUri(environment);
+
+            if (StringUtils.hasText(rawUri)) {
+                ParsedMysqlUri parsed = parseMysqlUri(rawUri.trim());
+                if (parsed != null) {
+                    overrides.put("DB_URL", parsed.jdbcUrl());
+                    if (!StringUtils.hasText(environment.getProperty("DB_USERNAME")) && StringUtils.hasText(parsed.username())) {
+                        overrides.put("DB_USERNAME", parsed.username());
+                    }
+                    if (!StringUtils.hasText(environment.getProperty("DB_PASSWORD")) && parsed.password() != null) {
+                        overrides.put("DB_PASSWORD", parsed.password());
+                    }
+                }
+            } else if (environment.containsProperty("DB_URL") && !StringUtils.hasText(existingDbUrl)) {
+                String host = environment.getProperty("MYSQLHOST");
+                if (StringUtils.hasText(host)) {
+                    String port = environment.getProperty("MYSQLPORT", "3306");
+                    String db = environment.getProperty("MYSQLDATABASE", "railway");
+                    overrides.put("DB_URL", "jdbc:mysql://" + host.trim() + ":" + port.trim() + "/" + db.trim()
+                            + "?sslMode=PREFERRED&allowPublicKeyRetrieval=true&serverTimezone=UTC");
+                }
+            }
         }
 
-        environment.getPropertySources().addFirst(new MapPropertySource(PROPERTY_SOURCE_NAME, overrides));
+        if (environment.containsProperty("DB_USERNAME") && !StringUtils.hasText(environment.getProperty("DB_USERNAME"))) {
+            String mysqlUser = environment.getProperty("MYSQLUSER");
+            if (StringUtils.hasText(mysqlUser)) {
+                overrides.put("DB_USERNAME", mysqlUser.trim());
+            }
+        }
+        if (environment.containsProperty("DB_PASSWORD") && !StringUtils.hasText(environment.getProperty("DB_PASSWORD"))) {
+            String mysqlPassword = environment.getProperty("MYSQLPASSWORD");
+            if (StringUtils.hasText(mysqlPassword)) {
+                overrides.put("DB_PASSWORD", mysqlPassword);
+            }
+        }
+
+        // Railway injects PORT dynamically; prevent a leftover SERVER_PORT=8080 env var from overriding it
+        String platformPort = environment.getProperty("PORT");
+        if (StringUtils.hasText(platformPort)) {
+            String trimmedPort = platformPort.trim();
+            overrides.put("server.port", trimmedPort);
+            overrides.put("SERVER_PORT", trimmedPort);
+        }
+
+        if (!overrides.isEmpty()) {
+            if (environment.getPropertySources().contains("commandLineArgs")) {
+                environment.getPropertySources().addAfter(
+                        "commandLineArgs",
+                        new MapPropertySource(PROPERTY_SOURCE_NAME, overrides));
+            } else {
+                environment.getPropertySources().addFirst(new MapPropertySource(PROPERTY_SOURCE_NAME, overrides));
+            }
+            ConfigurationPropertySources.attach(environment);
+        }
     }
 
     static String findMysqlUri(ConfigurableEnvironment environment) {
