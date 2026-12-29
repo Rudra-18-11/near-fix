@@ -2,8 +2,8 @@ package com.nearfix.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,17 +20,20 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-@Slf4j
 @RestController
 @RequestMapping("/api/health")
-@RequiredArgsConstructor
 @Tag(name = "Health", description = "Service availability endpoints")
 public class HealthController {
 
+    private static final Logger log = LoggerFactory.getLogger(HealthController.class);
     private static final Pattern URI_CREDENTIAL_PATTERN =
             Pattern.compile("([a-zA-Z0-9+.-]+://)([^:@\\s]+):([^@\\s]+)@");
 
     private final DataSource dataSource;
+
+    public HealthController(DataSource dataSource) {
+        this.dataSource = dataSource;
+    }
 
     @GetMapping
     @Operation(summary = "Check API and database readiness")
@@ -48,10 +51,13 @@ public class HealthController {
 
             long latencyMs = Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000L);
             DatabaseMetaData metaData = connection.getMetaData();
+            String product = metaData != null ? metaData.getDatabaseProductName() : null;
+            String version = metaData != null ? metaData.getDatabaseProductVersion() : null;
+
             database.put("status", "UP");
-            database.put("product", metaData != null ? metaData.getDatabaseProductName() : "MySQL");
-            if (metaData != null && metaData.getDatabaseProductVersion() != null) {
-                database.put("version", metaData.getDatabaseProductVersion());
+            database.put("product", product != null ? product : "MySQL");
+            if (version != null) {
+                database.put("version", version);
             }
             database.put("latencyMs", latencyMs);
 
